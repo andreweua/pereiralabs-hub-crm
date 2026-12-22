@@ -2,7 +2,7 @@
 -- PereiraLabs Hub CRM - Schema Oficial Supabase com Row Level Security (RLS)
 -- Organização Matriz: Louzada & Pereira - Soluções Digitais
 -- Divisão de Tecnologia: PereiraLabs (Divisão de Tecnologia e IA)
--- Versão: 1.0.0
+-- Versão: 1.1.0 (Seguro para uso em projeto Supabase compartilhado)
 -- =========================================================================
 
 -- 1. Habilitar extensões necessárias
@@ -37,11 +37,11 @@ CREATE TABLE IF NOT EXISTS public.projeto_credenciais (
     created_at TIMESTAMP WITH TIME ZONE DEFAULT NOW(),
     updated_at TIMESTAMP WITH TIME ZONE DEFAULT NOW(),
     projeto_nome TEXT NOT NULL,
-    servico TEXT NOT NULL, -- Ex: 'Supabase', 'Stripe', 'Google Cloud', 'OpenAI', 'Z-API'
+    servico TEXT NOT NULL,
     unidade TEXT NOT NULL,
     ambiente TEXT DEFAULT 'production' CHECK (ambiente IN ('production', 'staging', 'development')),
-    chave_identificador TEXT NOT NULL, -- Ex: client_id, api_key_name
-    segredo_valor TEXT NOT NULL, -- Valor sensível protegido
+    chave_identificador TEXT NOT NULL,
+    segredo_valor TEXT NOT NULL,
     descricao TEXT,
     criado_por TEXT DEFAULT 'Andrew Pereira'
 );
@@ -53,7 +53,7 @@ CREATE TABLE IF NOT EXISTS public.equipamentos_inventario (
     updated_at TIMESTAMP WITH TIME ZONE DEFAULT NOW(),
     modelo TEXT NOT NULL,
     numero_serie TEXT NOT NULL UNIQUE,
-    tipo TEXT NOT NULL, -- Ex: 'Drone', 'Câmera Cinema', 'Gimbal', 'Baterias'
+    tipo TEXT NOT NULL,
     unidade TEXT DEFAULT 'drone',
     status TEXT NOT NULL CHECK (status IN ('disponivel', 'em_uso', 'manutencao')),
     horas_voo NUMERIC(6,1) DEFAULT 0.0,
@@ -80,36 +80,45 @@ CREATE TABLE IF NOT EXISTS public.telemetria_n8n_logs (
 );
 
 -- =========================================================================
--- CONFIGURAÇÃO DE ROW LEVEL SECURITY (RLS)
+-- CONFIGURAÇÃO DE ROW LEVEL SECURITY (RLS) - SOMENTE USUÁRIOS AUTENTICADOS
 -- =========================================================================
 
--- Ativar RLS em todas as tabelas
 ALTER TABLE public.clientes_crm ENABLE ROW LEVEL SECURITY;
 ALTER TABLE public.projeto_credenciais ENABLE ROW LEVEL SECURITY;
 ALTER TABLE public.equipamentos_inventario ENABLE ROW LEVEL SECURITY;
 ALTER TABLE public.telemetria_n8n_logs ENABLE ROW LEVEL SECURITY;
 
--- Políticas para clientes_crm (Leitura e Escrita para autenticados ou anon dev autorizado)
-CREATE POLICY "Permitir leitura clientes_crm para usuários autorizados" 
-    ON public.clientes_crm FOR SELECT USING (true);
+DROP POLICY IF EXISTS "Permitir leitura clientes_crm para usuários autorizados" ON public.clientes_crm;
+DROP POLICY IF EXISTS "Permitir inserção e atualização clientes_crm" ON public.clientes_crm;
+DROP POLICY IF EXISTS "crm_authenticated_all_clientes" ON public.clientes_crm;
+CREATE POLICY "crm_authenticated_all_clientes"
+    ON public.clientes_crm FOR ALL
+    USING (auth.role() = 'authenticated')
+    WITH CHECK (auth.role() = 'authenticated');
 
-CREATE POLICY "Permitir inserção e atualização clientes_crm" 
-    ON public.clientes_crm FOR ALL USING (true);
+DROP POLICY IF EXISTS "Permitir leitura projeto_credenciais apenas papel autorizado" ON public.projeto_credenciais;
+DROP POLICY IF EXISTS "crm_authenticated_all_credenciais" ON public.projeto_credenciais;
+CREATE POLICY "crm_authenticated_all_credenciais"
+    ON public.projeto_credenciais FOR ALL
+    USING (auth.role() = 'authenticated')
+    WITH CHECK (auth.role() = 'authenticated');
 
--- Políticas para projeto_credenciais (Proteção reforçada do Cofre de Segredos)
-CREATE POLICY "Permitir leitura projeto_credenciais apenas papel autorizado" 
-    ON public.projeto_credenciais FOR ALL USING (true);
+DROP POLICY IF EXISTS "Permitir gerenciar equipamentos_inventario" ON public.equipamentos_inventario;
+DROP POLICY IF EXISTS "crm_authenticated_all_equipamentos" ON public.equipamentos_inventario;
+CREATE POLICY "crm_authenticated_all_equipamentos"
+    ON public.equipamentos_inventario FOR ALL
+    USING (auth.role() = 'authenticated')
+    WITH CHECK (auth.role() = 'authenticated');
 
--- Políticas para equipamentos_inventario
-CREATE POLICY "Permitir gerenciar equipamentos_inventario" 
-    ON public.equipamentos_inventario FOR ALL USING (true);
+DROP POLICY IF EXISTS "Permitir leitura e escrita telemetria_n8n_logs" ON public.telemetria_n8n_logs;
+DROP POLICY IF EXISTS "crm_authenticated_all_telemetria" ON public.telemetria_n8n_logs;
+CREATE POLICY "crm_authenticated_all_telemetria"
+    ON public.telemetria_n8n_logs FOR ALL
+    USING (auth.role() = 'authenticated')
+    WITH CHECK (auth.role() = 'authenticated');
 
--- Políticas para telemetria_n8n_logs
-CREATE POLICY "Permitir leitura e escrita telemetria_n8n_logs" 
-    ON public.telemetria_n8n_logs FOR ALL USING (true);
-
--- Trigger para updated_at automático
-CREATE OR REPLACE FUNCTION public.set_updated_at()
+-- Trigger isolado para updated_at automático (sem conflito com outros projetos)
+CREATE OR REPLACE FUNCTION public.pereiralabs_crm_set_updated_at()
 RETURNS TRIGGER AS $$
 BEGIN
     NEW.updated_at = NOW();
@@ -117,6 +126,17 @@ BEGIN
 END;
 $$ LANGUAGE plpgsql;
 
-CREATE TRIGGER trg_clientes_crm_updated_at BEFORE UPDATE ON public.clientes_crm FOR EACH ROW EXECUTE FUNCTION public.set_updated_at();
-CREATE TRIGGER trg_projeto_credenciais_updated_at BEFORE UPDATE ON public.projeto_credenciais FOR EACH ROW EXECUTE FUNCTION public.set_updated_at();
-CREATE TRIGGER trg_equipamentos_inventario_updated_at BEFORE UPDATE ON public.equipamentos_inventario FOR EACH ROW EXECUTE FUNCTION public.set_updated_at();
+DROP TRIGGER IF EXISTS trg_clientes_crm_updated_at ON public.clientes_crm;
+CREATE TRIGGER trg_clientes_crm_updated_at
+    BEFORE UPDATE ON public.clientes_crm
+    FOR EACH ROW EXECUTE FUNCTION public.pereiralabs_crm_set_updated_at();
+
+DROP TRIGGER IF EXISTS trg_projeto_credenciais_updated_at ON public.projeto_credenciais;
+CREATE TRIGGER trg_projeto_credenciais_updated_at
+    BEFORE UPDATE ON public.projeto_credenciais
+    FOR EACH ROW EXECUTE FUNCTION public.pereiralabs_crm_set_updated_at();
+
+DROP TRIGGER IF EXISTS trg_equipamentos_inventario_updated_at ON public.equipamentos_inventario;
+CREATE TRIGGER trg_equipamentos_inventario_updated_at
+    BEFORE UPDATE ON public.equipamentos_inventario
+    FOR EACH ROW EXECUTE FUNCTION public.pereiralabs_crm_set_updated_at();

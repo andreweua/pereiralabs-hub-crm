@@ -1,10 +1,10 @@
 import { createClient } from '@supabase/supabase-js';
 
-// Credenciais com fallback seguro para build e produção
-const supabaseUrl = 
-  import.meta.env.VITE_SUPABASE_URL || 'https://vynnjkswidzkfsvhpmyn.supabase.co';
-const supabaseAnonKey = 
-  import.meta.env.VITE_SUPABASE_ANON_KEY || 'sb_publishable_v8ulrtvfZ8-RMSaxmZhOCg_XWha5sRL';
+// Credenciais com fallback seguro para build e produção (projeto Supabase compartilhado)
+const supabaseUrl =
+  import.meta.env.VITE_SUPABASE_URL || 'https://ibbaflwmwzovdfedohvf.supabase.co';
+const supabaseAnonKey =
+  import.meta.env.VITE_SUPABASE_ANON_KEY || 'sb_publishable_WKOiacRDBZVP9WoKH0agng_r-V3IqmX';
 
 let clientInstance = null;
 
@@ -32,12 +32,11 @@ export async function testSupabaseConnection() {
   }
   try {
     const { error } = await supabase.from('clientes_crm').select('id').limit(1);
-    if (error && error.code === '42P01') {
-      // Tabela não existe ainda no banco de dados remoto
-      return { 
-        success: true, 
-        needsSchema: true, 
-        message: 'Conectado! Tabela clientes_crm não criada ainda (execute o SQL schema).' 
+    if (error && (error.code === '42P01' || error.code === 'PGRST205')) {
+      return {
+        success: true,
+        needsSchema: true,
+        message: 'Conectado! Tabela clientes_crm não criada ainda (execute o supabase-schema.sql).',
       };
     }
     if (error) {

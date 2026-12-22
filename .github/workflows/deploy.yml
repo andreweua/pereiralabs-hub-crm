@@ -37,8 +37,8 @@ jobs:
       - name: Build
         run: npm run build
         env:
-          VITE_SUPABASE_URL: ${{ secrets.VITE_SUPABASE_URL || 'https://vynnjkswidzkfsvhpmyn.supabase.co' }}
-          VITE_SUPABASE_ANON_KEY: ${{ secrets.VITE_SUPABASE_ANON_KEY || 'sb_publishable_v8ulrtvfZ8-RMSaxmZhOCg_XWha5sRL' }}
+          VITE_SUPABASE_URL: ${{ secrets.VITE_SUPABASE_URL || 'https://ibbaflwmwzovdfedohvf.supabase.co' }}
+          VITE_SUPABASE_ANON_KEY: ${{ secrets.VITE_SUPABASE_ANON_KEY || 'sb_publishable_WKOiacRDBZVP9WoKH0agng_r-V3IqmX' }}
 
       - name: Setup Pages
         uses: actions/configure-pages@v5
