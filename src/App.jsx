@@ -390,16 +390,92 @@ export default function App() {
     }
   };
 
-  // Handlers do Cofre de Segredos
+  // Handlers do Cofre de Segredos (com upsert inteligente sem duplicatas)
   const handleSaveSecret = async (secretData) => {
-    const newSecret = {
+    const newId = typeof crypto !== 'undefined' && crypto.randomUUID ? crypto.randomUUID() : 'sec_' + Date.now();
+    const record = {
       ...secretData,
-      id: 'sec_' + Date.now(),
+      id: newId,
       created_at: new Date().toISOString(),
     };
-    setSecrets((prev) => [newSecret, ...prev]);
+
+    setSecrets((prev) => {
+      const idx = prev.findIndex(
+        (s) =>
+          s.projeto_nome === record.projeto_nome &&
+          s.ambiente === record.ambiente &&
+          s.chave_identificador === record.chave_identificador
+      );
+      if (idx >= 0) {
+        const next = [...prev];
+        next[idx] = { ...prev[idx], ...record, id: prev[idx].id };
+        return next;
+      }
+      return [record, ...prev];
+    });
+
     if (supabase && supabaseStatus.success && !supabaseStatus.needsSchema) {
-      await supabase.from('projeto_credenciais').insert([newSecret]);
+      const { id: _ignore, created_at: _ts, ...dbPayload } = record;
+      const { data, error } = await supabase
+        .from('projeto_credenciais')
+        .upsert([dbPayload], { onConflict: 'projeto_nome,ambiente,chave_identificador' })
+        .select();
+
+      if (error) {
+        await supabase.from('projeto_credenciais').insert([dbPayload]);
+      } else if (data?.length > 0) {
+        setSecrets((prev) => prev.map((s) => (s.id === newId ? data[0] : s)));
+      }
+    }
+  };
+
+  const handleBulkSaveSecrets = async (items) => {
+    if (!items || items.length === 0) return;
+
+    const now = new Date().toISOString();
+    const normalized = items.map((item, i) => ({
+      ...item,
+      id:
+        typeof crypto !== 'undefined' && crypto.randomUUID
+          ? crypto.randomUUID()
+          : `sec_${Date.now()}_${i}`,
+      created_at: now,
+    }));
+
+    setSecrets((prev) => {
+      const merged = [...prev];
+      for (const rec of normalized) {
+        const idx = merged.findIndex(
+          (s) =>
+            s.projeto_nome === rec.projeto_nome &&
+            s.ambiente === rec.ambiente &&
+            s.chave_identificador === rec.chave_identificador
+        );
+        if (idx >= 0) {
+          merged[idx] = { ...merged[idx], ...rec, id: merged[idx].id };
+        } else {
+          merged.unshift(rec);
+        }
+      }
+      return merged;
+    });
+
+    if (supabase && supabaseStatus.success && !supabaseStatus.needsSchema) {
+      const dbPayloads = normalized.map(({ id: _id, created_at: _ts, ...rest }) => rest);
+      const { data, error } = await supabase
+        .from('projeto_credenciais')
+        .upsert(dbPayloads, { onConflict: 'projeto_nome,ambiente,chave_identificador' })
+        .select();
+
+      if (error) {
+        await supabase.from('projeto_credenciais').insert(dbPayloads);
+      } else if (data?.length > 0) {
+        const { data: fresh } = await supabase
+          .from('projeto_credenciais')
+          .select('*')
+          .order('created_at', { ascending: false });
+        if (fresh?.length > 0) setSecrets(fresh);
+      }
     }
   };
 
@@ -519,6 +595,7 @@ export default function App() {
             secrets={secrets}
             activeUnit={activeUnit}
             onSaveSecret={handleSaveSecret}
+            onBulkSaveSecrets={handleBulkSaveSecrets}
             onDeleteSecret={handleDeleteSecret}
             currentUser={currentUser}
           />

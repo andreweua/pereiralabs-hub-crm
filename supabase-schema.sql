@@ -46,6 +46,10 @@ CREATE TABLE IF NOT EXISTS public.projeto_credenciais (
     criado_por TEXT DEFAULT 'Andrew Pereira'
 );
 
+-- Índice único para permitir upsert automático (Importador .env e CLI/SSH) sem duplicatas
+CREATE UNIQUE INDEX IF NOT EXISTS idx_projeto_credenciais_unique_key
+    ON public.projeto_credenciais (projeto_nome, ambiente, chave_identificador);
+
 -- 4. Tabela de Inventário de Drones e Equipamentos (Drone Ops)
 CREATE TABLE IF NOT EXISTS public.equipamentos_inventario (
     id UUID PRIMARY KEY DEFAULT uuid_generate_v4(),
