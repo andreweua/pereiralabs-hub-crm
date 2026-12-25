@@ -99,7 +99,7 @@ function parseEnvContent(rawText) {
     if ((value.startsWith('"') && value.endsWith('"')) || (value.startsWith("'") && value.endsWith("'"))) {
       value = value.slice(1, -1);
     }
-    if (!key || !value) continue;
+    if (!key || !value || !/^[A-Z_][A-Z0-9_]*$/.test(key)) continue;
 
     const entry = { key, value, service: detectService(key) };
     if (seen.has(key)) items[seen.get(key)] = entry;

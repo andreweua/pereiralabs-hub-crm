@@ -18,6 +18,7 @@ import {
 
 function detectServiceFromKey(keyName) {
   const k = keyName.toUpperCase();
+  if (k.includes('KEYSTORE') || k.includes('ANDROID') || k.includes('JKS')) return 'Google Play / Android';
   if (k.includes('SUPABASE')) return 'Supabase';
   if (k.includes('OPENAI') || k.includes('GPT')) return 'OpenAI';
   if (k.includes('GEMINI') || k.includes('GCP') || k.includes('GOOGLE')) return 'Google Cloud';
@@ -29,6 +30,9 @@ function detectServiceFromKey(keyName) {
   if (k.includes('AWS')) return 'AWS';
   return 'Outro';
 }
+
+const VALID_ENV_KEY_REGEX = /^[A-Z_][A-Z0-9_]*$/;
+const BINARY_KEYSTORE_EXT = /\.(keystore|jks|p12|pfx|cer|der)$/i;
 
 function parseEnvContent(rawText) {
   if (!rawText) return [];
@@ -53,7 +57,7 @@ function parseEnvContent(rawText) {
       value = value.slice(1, -1);
     }
 
-    if (!key || !value) continue;
+    if (!key || !value || !VALID_ENV_KEY_REGEX.test(key)) continue;
 
     const item = {
       chave_identificador: key,
@@ -165,9 +169,39 @@ export default function SecretsVault({
   const handleEnvFileUpload = (e) => {
     const file = e.target.files?.[0];
     if (!file) return;
+
+    // Arquivos binários (ex: release.keystore, .jks, .p12) são convertidos automaticamente para Base64
+    if (BINARY_KEYSTORE_EXT.test(file.name)) {
+      const reader = new FileReader();
+      reader.onload = () => {
+        const result = typeof reader.result === 'string' ? reader.result : '';
+        const base64 = result.includes(',') ? result.split(',')[1] : result;
+        const safeKeyName =
+          file.name
+            .replace(/[^a-zA-Z0-9]+/g, '_')
+            .replace(/^_+|_+$/g, '')
+            .toUpperCase() + '_BASE64';
+
+        setImportForm((prev) => ({
+          ...prev,
+          rawEnv: `${safeKeyName}=${base64}`,
+          descricao: `Arquivo binário ${file.name} codificado em Base64`,
+          projeto_nome: prev.projeto_nome || file.name.replace(/\.[^.]+$/, '') || 'Android Release',
+        }));
+      };
+      reader.readAsDataURL(file);
+      return;
+    }
+
     const reader = new FileReader();
     reader.onload = (ev) => {
       const content = typeof ev.target?.result === 'string' ? ev.target.result : '';
+      if (content.includes('\u0000') || content.includes('\uFFFD')) {
+        alert(
+          'Arquivo binário detectado. Para certificados/keystores (.keystore, .jks, .p12), renomeie com a extensão correta para conversão automática em Base64.'
+        );
+        return;
+      }
       setImportForm((prev) => ({
         ...prev,
         rawEnv: content,
@@ -626,7 +660,7 @@ export default function SecretsVault({
                     Carregar arquivo .env
                     <input
                       type="file"
-                      accept=".env,.txt,text/plain"
+                      accept=".env,.txt,.keystore,.jks,.p12,.pfx,text/plain"
                       onChange={handleEnvFileUpload}
                       className="hidden"
                     />
